@@ -1,9 +1,11 @@
 import type {
   AnalyzeRequest, AnalyzeResponse, SynthesizeRequest, ApiError, ApiErrorEnvelope, HealthResponse, Preset,
-  RuleInfo, SimplifyRequest, SimplifyResponse,
+  RuleInfo, SimplifyRequest, SimplifyResponse, CircuitAnalyzeRequest, CircuitAnalyzeResponse,
 } from './types';
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
+// VITE_API_URL wins when set (split deploy). Otherwise: dev server -> local backend, production build -> same origin
+// (the backend serves the built frontend, so '/api/...' just works).
+const API_BASE_URL = (import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://localhost:8000' : '')).replace(/\/+$/, '');
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -63,6 +65,8 @@ export const api = {
     request<AnalyzeResponse>('/api/synthesize', { method: 'POST', body: JSON.stringify(payload), signal }),
   simplify: (payload: SimplifyRequest, signal?: AbortSignal) =>
     request<SimplifyResponse>('/api/simplify', { method: 'POST', body: JSON.stringify(payload), signal }),
+  analyzeCircuit: (payload: CircuitAnalyzeRequest, signal?: AbortSignal) =>
+    request<CircuitAnalyzeResponse>('/api/circuit/analyze', { method: 'POST', body: JSON.stringify(payload), signal }),
   simplifyRules: (signal?: AbortSignal) => request<RuleInfo[]>('/api/simplify/rules', { signal }),
 };
 

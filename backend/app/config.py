@@ -44,9 +44,13 @@ MAX_BODY_BYTES = int(_env_number("BOOLEAN_LAB_MAX_BODY_BYTES", 32 * 1024, 1024, 
 RATE_LIMITS: list[tuple[str, int, int]] = [
     ("/api/simplify", int(_env_number("BOOLEAN_LAB_RATE_SIMPLIFY", 15, 1, 10000)), 60),
     ("/api/analyze", int(_env_number("BOOLEAN_LAB_RATE_ANALYZE", 120, 1, 10000)), 60),
+    ("/api/circuit", int(_env_number("BOOLEAN_LAB_RATE_CIRCUIT", 60, 1, 10000)), 60),
     ("/api/synthesize", int(_env_number("BOOLEAN_LAB_RATE_SYNTHESIZE", 60, 1, 10000)), 60),
     ("/api/", int(_env_number("BOOLEAN_LAB_RATE_OTHER", 240, 1, 10000)), 60),
 ]
 # Set to 1 ONLY when the app runs behind ONE reverse proxy that adds X-Forwarded-For. Otherwise every
 # visitor would look like the proxy itself (one shared limit) or, worse, a visitor could fake the header.
 TRUST_PROXY = os.environ.get("BOOLEAN_LAB_TRUST_PROXY", "") == "1"
+# Name of a header that carries the real client address when the app is only reachable through a CDN that
+# sets it (Render sits behind Cloudflare: "cf-connecting-ip"). Empty = not used.
+CLIENT_IP_HEADER = os.environ.get("BOOLEAN_LAB_CLIENT_IP_HEADER", "").strip().lower()

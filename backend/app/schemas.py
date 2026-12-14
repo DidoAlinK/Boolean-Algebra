@@ -186,6 +186,10 @@ class SimplifyRequest(BaseModel):
     custom_preset: PresetDef | None = Field(
         default=None, description="If given, used instead of `preset` to READ the expression. Results are always written in textbook notation."
     )
+    form: Literal["sop", "pos", "any"] = Field(
+        default="sop",
+        description="sop = cheapest sum of products, pos = cheapest product of sums, any = fewest letters (may factor)",
+    )
 
 
 class RuleRef(BaseModel):
@@ -209,7 +213,7 @@ class SimplifyStep(BaseModel):
     equation: str
     on_sheet: bool
     dual: str
-    phase: Literal["definitions", "negations", "reduce", "expand", "factor"]
+    phase: Literal["definitions", "negations", "reduce", "expand", "factor", "minimize"]
     direction: Literal["forward", "backward"]
     also: list[RuleRef]
     explain: str
@@ -241,5 +245,7 @@ class SimplifyResponse(BaseModel):
     steps: list[SimplifyStep]
     routes: list[SimplifyRoute]
     verified: bool
+    form: Literal["sop", "pos", "any"] = "any"
+    minimal: bool = False       # True = proven cheapest form of the requested kind (sop / pos only)
     stopped: Literal["time", "steps", "size"] | None
     warnings: list[str]

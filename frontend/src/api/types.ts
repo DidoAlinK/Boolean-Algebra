@@ -90,6 +90,8 @@ export interface CircuitEdge {
   target: string;
   port: number;
   ports: number;
+  /** Free lanes the wire passes through when it skips columns. */
+  route?: { col: number; row: number }[];
 }
 export interface Circuit {
   mode: CircuitMode;
@@ -122,7 +124,7 @@ export interface AnalyzeResponse {
 }
 export type ApiErrorCode =
   | 'parse_error' | 'invalid_request' | 'unknown_preset'
-  | 'rate_limited' | 'payload_too_large' | 'busy' | 'too_complex' | 'check_failed';
+  | 'rate_limited' | 'payload_too_large' | 'busy' | 'too_complex' | 'check_failed' | 'invalid_circuit';
 export interface ApiError {
   code: ApiErrorCode;
   message: string;
@@ -136,8 +138,10 @@ export interface SimplifyRequest {
   expression: string;
   preset: string;
   custom_preset: Preset | null;
+  form: SimplifyForm;
 }
-export type SimplifyPhase = 'definitions' | 'negations' | 'reduce' | 'expand' | 'factor';
+export type SimplifyPhase = 'definitions' | 'negations' | 'reduce' | 'expand' | 'factor' | 'minimize';
+export type SimplifyForm = 'sop' | 'pos' | 'any';
 export interface RuleRef { id: string; name: string }
 export interface RuleInfo {
   id: string;
@@ -186,6 +190,31 @@ export interface SimplifyResponse {
   steps: SimplifyStep[];
   routes: SimplifyRoute[];
   verified: boolean;
+  form: SimplifyForm;
+  /** True = proven to be the cheapest form of the requested kind (sop / pos). */
+  minimal: boolean;
   stopped: 'time' | 'steps' | 'size' | null;
+  warnings: string[];
+}
+
+// ---- circuit builder (drawn circuits, several outputs) ----
+export type BuilderGate = 'AND' | 'OR' | 'NOT' | 'NAND' | 'NOR' | 'XOR' | 'XNOR';
+export interface BuilderNodePayload {
+  id: string;
+  kind: 'input' | 'const' | 'gate' | 'output';
+  label: string;
+  gate?: BuilderGate;
+  inputs: (string | null)[];
+}
+export interface CircuitAnalyzeRequest { nodes: BuilderNodePayload[]; circuit_mode: CircuitMode }
+export interface MultiTruthRow { index: number; inputs: Bit[]; outputs: Bit[] }
+export interface MultiTruthTable { variables: string[]; output_labels: string[]; rows: MultiTruthRow[] }
+export interface CircuitOutputResult { label: string; analysis: AnalyzeResponse }
+export interface CircuitAnalyzeResponse {
+  variables: string[];
+  output_labels: string[];
+  truth_table: MultiTruthTable;
+  outputs: CircuitOutputResult[];
+  gate_count: number;
   warnings: string[];
 }

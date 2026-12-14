@@ -14,6 +14,8 @@ import { evaluateCircuit, getUpstreamCone } from './utils/circuit-evaluator';
 import { buildErrorCaret } from './utils/error-caret';
 import { denseOutputs } from './utils/dense-outputs';
 import { SimplifyView } from './components/SimplifyView';
+import { CircuitSvg, circuitSize } from './components/CircuitSvg';
+import { BuilderView } from './components/BuilderView';
 import { loadCustomPresets, loadPreferences, saveCustomPresets, savePreferences } from './utils/storage';
 import { copyText, downloadText, truthTableToCSV, truthTableToTSV } from './utils/formatters';
 
@@ -60,7 +62,9 @@ function App() {
   const [editorOpen, setEditorOpen] = useState(false);
   const { toast, setToast } = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [view, setView] = useState<'lab' | 'guide' | 'reverse' | 'simplify'>('lab');
+  const [view, setView] = useState<'lab' | 'guide' | 'reverse' | 'simplify' | 'build'>('lab');
+  const [builderActive, setBuilderActive] = useState<number | null>(null);
+  const [builderShowFull, setBuilderShowFull] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<number | null>(null);
   const { data: builtIns = [], isError: presetLoadError } = useQuery({
@@ -182,6 +186,7 @@ function App() {
           <button className={view === 'guide' ? 'active' : ''} onClick={() => setView('guide')}>02 / GUIDE</button>
           <button className={view === 'reverse' ? 'active' : ''} onClick={() => setView('reverse')}>03 / TABLE → FUNCTION</button>
           <button className={view === 'simplify' ? 'active' : ''} onClick={() => setView('simplify')}>04 / SIMPLIFY</button>
+          <button className={view === 'build' ? 'active' : ''} onClick={() => setView('build')}>05 / BUILD CIRCUIT</button>
         </nav>
 
         {view === 'lab' && <>
@@ -257,6 +262,11 @@ function App() {
             setPresetName('universal'); setExpression(value); setView('lab'); void runAnalysis(value, 'universal');
           }}
         /></div>
+        <div hidden={view !== 'build'}><BuilderView renderResult={(analysis) => <ResultSheet
+          result={analysis} activeIndex={builderActive} onActive={setBuilderActive} copy={copy} generated
+          showFull={builderShowFull} onShowFull={() => setBuilderShowFull((value) => !value)}
+          onOpenLab={() => { setPresetName('universal'); setExpression(analysis.expression); setView('lab'); void runAnalysis(analysis.expression, 'universal'); }}
+        />} /></div>
         {view === 'reverse' && <ReverseWorkbench onOpenLab={(value) => { setExpression(value); setView('lab'); void runAnalysis(value); }} />}
 
         <footer className="drawing-footer">
@@ -451,48 +461,8 @@ function CircuitView({ circuit, variables }: { circuit: Circuit; variables: stri
   const svgRef = useRef<SVGSVGElement>(null);
   const evaluation = useMemo(() => evaluateCircuit(circuit, inputs), [circuit, inputs]);
   const cone = useMemo(() => hovered ? getUpstreamCone(circuit, hovered) : null, [circuit, hovered]);
-  const COL_W = 150;
-  const ROW_H = 76;
-  const MARGIN_X = 55;
-  const MARGIN_Y = 55;
-  const width = Math.max(560, MARGIN_X * 2 + (circuit.cols - 1) * COL_W + 100);
-  const height = Math.max(180, MARGIN_Y * 2 + (circuit.rows - 1) * ROW_H + 50);
+  const { width, height } = circuitSize(circuit);
   const nodes = new Map(circuit.nodes.map((node) => [node.id, node]));
-  const fanout = new Map<string, number>();
-  circuit.edges.forEach((edge) => fanout.set(edge.source, (fanout.get(edge.source) ?? 0) + 1));
-  const wirePalette = ['#DCEBFF', '#B9E7FF', '#D9D0FF', '#F2D6B3', '#BFE9D2', '#E8C8DF', '#C8D9A9', '#F0E5A8'];
-  const sourceVariable = (id: string, visited = new Set<string>()): string => {
-    if (visited.has(id)) return '';
-    visited.add(id);
-    const current = nodes.get(id);
-    if (!current) return '';
-    if (current.kind === 'input') return current.label;
-    for (const inputId of current.inputs) {
-      const found = sourceVariable(inputId, visited);
-      if (found) return found;
-    }
-    return '';
-  };
-  const wireColor = (id: string) => {
-    const variable = sourceVariable(id);
-    const index = Math.max(0, variables.indexOf(variable));
-    return wirePalette[index % wirePalette.length];
-  };
-  const positions = (node: CircuitNode) => ({
-    x: MARGIN_X + node.col * COL_W,
-    y: MARGIN_Y + node.row * ROW_H,
-  });
-
-  const wirePath = (source: CircuitNode, target: CircuitNode, edgeIndex: number, edge: Circuit['edges'][number]) => {
-    const a = positions(source);
-    const b = positions(target);
-    const sx = a.x + (source.kind === 'input' || source.kind === 'const' ? 14 : 34);
-    const sy = a.y;
-    const tx = b.x - 34;
-    const ty = b.y + (edge.ports > 1 ? ((edge.port / Math.max(1, edge.ports - 1)) - 0.5) * 28 : 0);
-    const channel = sx + (tx - sx) * 0.5 + ((edgeIndex % 7) - 3) * 5;
-    return `M ${sx} ${sy} H ${channel} V ${ty} H ${tx}`;
-  };
 
   const exportSvg = () => {
     if (!svgRef.current) return;
@@ -549,40 +519,7 @@ function CircuitView({ circuit, variables }: { circuit: Circuit; variables: stri
     </div>
     <TransformWrapper key={fitKey} initialScale={1} minScale={0.35} maxScale={2.5} centerOnInit wheel={{ step: 0.08 }} doubleClick={{ disabled: true }}>
       <TransformComponent wrapperClass="circuit-pan" contentClass="circuit-content">
-        <svg ref={svgRef} className="circuit-svg" viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="img" aria-label="Interactive logic circuit">
-          <defs><pattern id="circuit-grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="rgba(255,255,255,.10)" strokeWidth=".6" /></pattern></defs>
-          <rect width={width} height={height} fill="url(#circuit-grid)" />
-          {circuit.edges.map((edge, i) => {
-            const source = nodes.get(edge.source);
-            const target = nodes.get(edge.target);
-            if (!source || !target) return null;
-            const sourceValue = evaluation.values.get(source.id) ?? 0;
-            const highlighted = !cone || (cone.has(source.id) && cone.has(target.id));
-            return <g key={`${edge.source}-${edge.target}-${edge.port}`} opacity={highlighted ? 1 : 0.18}>
-              <path d={wirePath(source, target, i, edge)} className={`wire ${sourceValue ? 'wire-one' : ''}`} style={{ stroke: sourceValue ? undefined : wireColor(source.id) }} />
-              {fanout.get(source.id)! > 1 && edge.port === 0 && <circle cx={positions(source).x + 43} cy={positions(source).y} r="3" className="junction" />}
-            </g>;
-          })}
-          {circuit.nodes.map((node) => {
-            const p = positions(node);
-            const value = evaluation.values.get(node.id) ?? 0;
-            const isGate = node.kind === 'gate';
-            const active = !cone || cone.has(node.id);
-            return <g key={node.id} transform={`translate(${p.x},${p.y})`} opacity={active ? 1 : 0.25}
-              onMouseEnter={() => isGate && setHovered(node.id)} onMouseLeave={() => setHovered(null)}
-              onFocus={() => isGate && setHovered(node.id)} onBlur={() => setHovered(null)} tabIndex={isGate ? 0 : undefined}
-              className={isGate ? 'gate-node' : ''}>
-              {node.kind === 'input' || node.kind === 'const' ? <>
-                <circle r="13" className={`terminal ${value ? 'terminal-one' : ''}`} />
-                <text y="4" textAnchor="middle" className="terminal-text">{node.kind === 'input' ? node.label : node.label}</text>
-                <text x="-19" y="-19" textAnchor="end" className="node-caption">{node.label}</text>
-              </> : node.kind === 'output' ? <>
-                <path d="M-26 0 H25 M14 -8 L26 0 L14 8" className={`output-arrow ${value ? 'wire-one' : ''}`} />
-                <text x="34" y="5" className="output-label">F = {value}</text>
-              </> : <GateGraphic node={node} value={value} />}
-            </g>;
-          })}
-        </svg>
+        <CircuitSvg circuit={circuit} variables={variables} values={evaluation.values} cone={cone} onHover={setHovered} svgRef={svgRef} />
       </TransformComponent>
     </TransformWrapper>
     {hovered && nodes.get(hovered)?.table && <div className="gate-tooltip"><strong>{nodes.get(hovered)?.gate}</strong><span>TRUTH TABLE</span><code>{nodes.get(hovered)?.table?.join(' · ')}</code></div>}
@@ -594,27 +531,6 @@ function CircuitView({ circuit, variables }: { circuit: Circuit; variables: stri
     </div>
   </div>;
 }
-
-function GateGraphic({ node, value }: { node: CircuitNode; value: Bit }) {
-  const shape: GateShape = node.shape ?? 'box';
-  const cls = `gate-outline ${value ? 'gate-one' : ''}`;
-  const text = node.gate ?? node.label;
-  if (shape === 'not') {
-    return <><path d="M-30 -22 L22 0 L-30 22 Z" className={cls} /><circle cx="28" r="6" className={`gate-bubble ${value ? 'gate-one' : ''}`} /><text x="-5" y="4" textAnchor="middle" className="gate-label">{text}</text></>;
-  }
-  if (shape === 'and' || shape === 'nand') {
-    return <><path d="M-31 -22 H-8 A22 22 0 0 1 -8 22 H-31 Z" className={cls} />{shape === 'nand' && <circle cx="36" r="6" className={`gate-bubble ${value ? 'gate-one' : ''}`} />}<text x="-8" y="4" textAnchor="middle" className="gate-label">{text}</text></>;
-  }
-  if (shape === 'or' || shape === 'nor' || shape === 'xor' || shape === 'xnor') {
-    const gatePath = 'M-32 -22 C-17 -20 8 -11 32 0 C8 11 -17 20 -32 22 C-21 10 -21 -10 -32 -22 Z';
-    return <><path d={gatePath} className={cls} />
-      {shape === 'xor' || shape === 'xnor' ? <path d="M-40 -22 C-29 -10 -29 10 -40 22" className={cls} /> : null}
-      {shape === 'nor' || shape === 'xnor' ? <circle cx="39" r="6" className={`gate-bubble ${value ? 'gate-one' : ''}`} /> : null}
-      <text x="-1" y="4" textAnchor="middle" className="gate-label gate-label-small">{text}</text></>;
-  }
-  return <><rect x="-34" y="-22" width="68" height="44" rx="2" className={cls} /><text y="4" textAnchor="middle" className="gate-label">{text}</text></>;
-}
-
 
 function GuideView() {
   return <section className="guide-view drafted-box">

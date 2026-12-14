@@ -207,3 +207,7 @@ def _std(name: str, fixity: str) -> OperatorDef:
 STD_NOT = _std("NOT", "prefix")
 STD_AND = _std("AND", "infix")
 STD_OR = _std("OR", "infix")
+STD_XOR = _std("XOR", "infix")
+STD_NAND = _std("NAND", "infix")
+STD_NOR = _std("NOR", "infix")
+STD_XNOR = _std("XNOR", "infix")

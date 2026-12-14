@@ -135,9 +135,20 @@ class RateLimiter:
             self.hits.clear()
 
 
-def client_address(scope, trust_proxy: bool) -> str:
+def client_address(scope, trust_proxy: bool, client_ip_header: str = "") -> str:
     """Who is asking. Behind one trusted proxy the proxy APPENDS the real address to X-Forwarded-For, so the
-    LAST entry is the one to trust (earlier entries can be written by the client)."""
+    LAST entry is the one to trust (earlier entries can be written by the client).
+
+    `client_ip_header` (lowercase, e.g. "cf-connecting-ip") is for hosts behind Cloudflare, such as Render: there
+    X-Forwarded-For ends with a Cloudflare address, so every visitor would look alike. Set it ONLY when the app
+    is reachable solely through that CDN, otherwise a client could forge the header."""
+    if client_ip_header:
+        wanted = client_ip_header.encode()
+        for name, value in scope["headers"]:
+            if name == wanted:
+                found = value.decode("latin-1").strip()
+                if found:
+                    return found
     if trust_proxy:
         for name, value in scope["headers"]:
             if name == b"x-forwarded-for":
@@ -149,16 +160,17 @@ def client_address(scope, trust_proxy: bool) -> str:
 
 
 class RateLimitMiddleware:
-    def __init__(self, app, limiter: RateLimiter, trust_proxy: bool = False) -> None:
+    def __init__(self, app, limiter: RateLimiter, trust_proxy: bool = False, client_ip_header: str = "") -> None:
         self.app = app
         self.limiter = limiter
         self.trust_proxy = trust_proxy
+        self.client_ip_header = client_ip_header
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        wait = self.limiter.check(client_address(scope, self.trust_proxy), scope["path"])
+        wait = self.limiter.check(client_address(scope, self.trust_proxy, self.client_ip_header), scope["path"])
         if wait:
             await _send_json(
                 send, 429, "rate_limited",

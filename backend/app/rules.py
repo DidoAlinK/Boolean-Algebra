@@ -83,6 +83,9 @@ RULES: dict[str, dict] = {r["id"]: r for r in [
           "Not on the sheet. It follows from P5: the complement of x is unique, and x is a complement of x'."),
     _rule("NOT01", "Complement of 0 and 1", "1' = 0 and 0' = 1", "", False,
           "Not on the sheet. It follows from P5 and P1."),
+    _rule("QM", "Exact minimization (Quine–McCluskey)", "all prime implicants → cheapest cover", "", False,
+          "Not on the sheet. Repeating the consensus rule T6 finds every prime implicant (the biggest groups on the "
+          "K-map); then the cheapest set of them covering every row is chosen. Checked against the truth table."),
     _rule("DEF", "Operator definition", "x ⊕ y = x·y' + x'·y, (x·y)↑ = (x·y)', ...", "", False,
           "XOR, NAND, NOR, XNOR, IMP... are not in the postulates, so they are first written with AND, OR and NOT."),
 ]}

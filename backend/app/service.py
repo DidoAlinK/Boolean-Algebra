@@ -113,7 +113,7 @@ _STOP_MESSAGES = {
 }
 
 
-def simplify(expression: str, preset_def: PresetDef, budget: Budget | None = None) -> dict:
+def simplify(expression: str, preset_def: PresetDef, budget: Budget | None = None, form: str = "sop") -> dict:
     """Text to a list of named steps. See simplify.py for the strategy."""
     preset = CompiledPreset(preset_def)
     tokens = tokenize(expression, preset)
@@ -129,7 +129,9 @@ def simplify(expression: str, preset_def: PresetDef, budget: Budget | None = Non
     budget = budget or Budget(SIMPLIFY_SECONDS, SIMPLIFY_MAX_STEPS, SIMPLIFY_MAX_NODES)
     try:
         start = from_parsed(parsed_tree)
-        outcome = simplify_tree(start, budget)
+        # The exact minimiser gets its own clock, so the rule search cannot starve it (and the other way round).
+        exact_budget = Budget(SIMPLIFY_SECONDS, SIMPLIFY_MAX_STEPS, SIMPLIFY_MAX_NODES)
+        outcome = simplify_tree(start, budget, form, variables, exact_budget)
         masks, full = variable_masks(variables)
         original_bits = evaluate_parsed_bits(parsed_tree, masks, full)
         result_bits = evaluate_bits(outcome["result"], masks, full)
@@ -152,6 +154,12 @@ def simplify(expression: str, preset_def: PresetDef, budget: Budget | None = Non
     elif any(r["status"] == "gave_up" for r in outcome["routes"]):
         warnings.append("One of the routes was too large to finish and was skipped; the shortest finished route is shown.")
 
+    if outcome["exact_note"]:
+        warnings.append("The exact minimisation was too large to finish on this server, so the result may not be the "
+                        "simplest possible form.")
+    elif form != "any" and not outcome["minimal"]:
+        warnings.append("The exact search hit its time limit: the result is good but not proven to be the simplest.")
+
     return {
         "expression": expression,
         "parsed": outcome["start_text"],
@@ -163,6 +171,8 @@ def simplify(expression: str, preset_def: PresetDef, budget: Budget | None = Non
         "steps": outcome["steps"],
         "routes": outcome["routes"],
         "verified": True,
+        "form": outcome["form"],
+        "minimal": outcome["minimal"],
         "stopped": outcome["stopped"],
         "warnings": warnings,
     }

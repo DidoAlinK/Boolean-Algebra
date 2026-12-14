@@ -4,7 +4,7 @@ import { splitHighlight, stepsToText, textBeforeStep } from '../utils/simplify-f
 
 const result = {
   expression: "a + a'b", parsed: "a + a'b", result: 'a + b', variables: ['a', 'b'],
-  start_literals: 3, result_literals: 2, step_count: 1, routes: [], verified: true, stopped: null, warnings: [],
+  start_literals: 3, result_literals: 2, step_count: 1, routes: [], verified: true, form: 'sop', minimal: true, stopped: null, warnings: [],
   steps: [{
     number: 1, rule: 'T4a', rule_name: 'Half-absorption', equation: "x + x'·y = x + y", on_sheet: true, dual: 'T4b',
     phase: 'reduce', direction: 'forward', also: [], explain: '', focus_before: "a + a'b", focus_after: 'a + b',

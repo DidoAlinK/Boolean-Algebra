@@ -1,10 +1,13 @@
 """FastAPI app. Run with:  uvicorn app.main:app --reload"""
 from __future__ import annotations
 
+import asyncio
 import os
 import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,16 +19,39 @@ from . import config
 from .errors import ApiError, ParseError
 from .limits import BodyLimitMiddleware, RateLimiter, RateLimitMiddleware
 from .presets import BUILTIN_PRESETS, DEFAULT_PRESET, PresetDef
+from .circuit_builder import CircuitAnalyzeRequest, CircuitAnalyzeResponse, analyze_circuit
 from .rules import RULES
 from .schemas import (
     AnalyzeRequest, AnalyzeResponse, ErrorResponse, RuleInfo, SimplifyRequest, SimplifyResponse, SynthesizeRequest,
 )
 from .service import analyze, resolve_preset, simplify, synthesize
 
+
+async def _keep_alive(url: str) -> None:
+    """Pings our own public URL so a free host does not spin the service down after 15 idle minutes."""
+    async with httpx.AsyncClient(timeout=10) as client:
+        while True:
+            await asyncio.sleep(600)
+            try:
+                await client.get(f"{url}/api/health")
+            except Exception:
+                pass
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    url = os.environ.get("RENDER_EXTERNAL_URL")      # set automatically by Render; absent locally
+    task = asyncio.create_task(_keep_alive(url)) if url else None
+    yield
+    if task:
+        task.cancel()
+
+
 app = FastAPI(
     title="Boolean Lab API",
     version="0.1.0",
     description="Parses boolean expressions and returns truth table, forms, K-map and circuit data.",
+    lifespan=lifespan,
 )
 
 # Middleware order: the LAST one added is the OUTERMOST, so a request meets them in this order:
@@ -33,7 +59,8 @@ app = FastAPI(
 # carries the CORS headers; otherwise the browser would hide the message behind a generic network error.
 app.add_middleware(BodyLimitMiddleware, max_bytes=config.MAX_BODY_BYTES)
 limiter = RateLimiter(config.RATE_LIMITS)      # module level so tests can reset its counters
-app.add_middleware(RateLimitMiddleware, limiter=limiter, trust_proxy=config.TRUST_PROXY)
+app.add_middleware(RateLimitMiddleware, limiter=limiter, trust_proxy=config.TRUST_PROXY,
+                   client_ip_header=config.CLIENT_IP_HEADER)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # Frontend dev servers that may call this API. Override with BOOLEAN_LAB_CORS="https://a.com,https://b.com"
@@ -106,6 +133,16 @@ def synthesize_function(request: SynthesizeRequest) -> dict:
     return synthesize(request.outputs, request.variables or [], request.function_form, request.circuit_mode)
 
 
+@app.post(
+    "/api/circuit/analyze",
+    response_model=CircuitAnalyzeResponse,
+    responses={422: {"model": ErrorResponse}},
+)
+def analyze_drawn_circuit(request: CircuitAnalyzeRequest) -> dict:
+    """A circuit drawn in the builder (inputs, gates, one or more outputs) to the same analysis as a typed function."""
+    return analyze_circuit(request)
+
+
 # How many simplifications may run at the same moment. They are CPU work, so a crowd of simultaneous
 # requests would slow every other user down. A request that finds no free slot is told to retry (503).
 _simplify_slots = threading.BoundedSemaphore(config.SIMPLIFY_MAX_PARALLEL)
@@ -130,7 +167,7 @@ def simplify_expression(request: SimplifyRequest) -> dict:
     if not _simplify_slots.acquire(blocking=False):
         raise ApiError("busy", "The server is simplifying other expressions right now. Try again in a few seconds.", 503)
     try:
-        return simplify(request.expression, preset)
+        return simplify(request.expression, preset, form=request.form)
     finally:
         _simplify_slots.release()
 
